@@ -687,8 +687,8 @@ sub	runThreads
 				next if (!$pid);
 
 				$needgrace = 1;
-				print STDERR "Error: killing old NMIS $type process $pid ($otherprocesses->{$pid}->{node}) which has not finished!\n"
-						if (getbool($C->{verbose_nmis_process_events}));
+				#Silence is golden
+				#print STDERR "Error: killing old NMIS $type process $pid ($otherprocesses->{$pid}->{node}) which has not finished!\n" if (getbool($C->{verbose_nmis_process_events}));
 
 				logMsg("ERROR killing old NMIS $type process $pid ($otherprocesses->{$pid}->{node}) which has not finished!");
 				kill("TERM",$pid);
@@ -1040,7 +1040,8 @@ sub doUpdate
 	# Check for existing update LOCK
 	if ( existsPollLock(type => "update", conf => $C->{conf}, node => $name) )
 	{
-		print STDERR "Error: update lock exists for $name which has not finished!\n";
+		#Silence is golden
+		#print STDERR "Error: update lock exists for $name which has not finished!\n";
 		logMsg("WARNING update lock exists for $name which has not finished!");
 		return;
 	}
@@ -1376,7 +1377,8 @@ sub doCollect
 	}
 	if ( existsPollLock(type => "collect", conf => $C->{conf}, node => $name) )
 	{
-		print STDERR "Error: collect lock exists for $name which has not finished!\n";
+		#Silence is golden
+		#print STDERR "Error: collect lock exists for $name which has not finished!\n";
 		logMsg("WARNING collect lock exists for $name which has not finished!");
 		return;
 	}
@@ -2262,6 +2264,7 @@ sub checkNodeConfiguration
 	my $NI = $S->ndinfo;
 	my $V =  $S->view;
 	my $M = $S->mdl;
+	my $C = loadConfTable();
 	info("Starting");
 
 	my @updatePrevValues = qw ( configLastChanged configLastSaved bootConfigLastChanged );
@@ -2318,8 +2321,11 @@ sub checkNodeConfiguration
 		}
 	}
 
+	# on some devices this value changes by a second or two depending on when the request happens,
+	# to deal with that we require the difference to be at least 10 (or config'ed value)
 	### If it is newer, someone changed it!
-	if( $configLastChanged > $configLastChanged_prev ) {
+	my $minConfigTimeChange = $C->{minimum_node_configuration_change_seconds} // 10;
+	if ( $configLastChanged > $configLastChanged_prev && abs($configLastChanged - $configLastChanged_prev) > $minConfigTimeChange ) {
 		$NI->{system}{configChangeCount}++;
 		$V->{system}{configChangeCount_value} = $NI->{system}{configChangeCount};
 		$V->{system}{configChangeCount_title} = "Configuration change count";
@@ -9847,6 +9853,15 @@ sub runThrHld
 			}
 		}
 
+		my $ifnum = keys %{$IF};
+
+		# OMK-8277
+		if ( $ifnum < 1 && $nm eq "available" )
+		{
+			dbg("SKIPPING threshold $nm: Number of collected interfaces: $ifnum ");
+			next();
+		}
+		
 		my $goodies = getThresholdLevel(sys=>$S,
 																		type=>$type,
 																		thrname=>$nm,

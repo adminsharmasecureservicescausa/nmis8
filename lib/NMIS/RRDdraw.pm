@@ -94,6 +94,8 @@ sub draw
 		undef $intf;
 	}
 
+	#print STDERR "DEBUG RRDdraw: graphtype=$graphtype\n";
+
 	# special graphtypes: cbqos is dynamic (multiple inputs create one graph), ditto calls
 	if ($graphtype =~ /cbqos/)
 	{
@@ -103,6 +105,7 @@ sub draw
 														 item=>$item,
 														 start=>$start, end=>$end,
 														 width=>$width, height=>$height);
+		#print STDERR "DEBUG RRDdraw: cbqos @rrdargs\n";
 	}
 	elsif ($graphtype eq "calls")
 	{
@@ -161,6 +164,44 @@ sub draw
 			push(@rrdargs, "--font", $C->{graph_default_font_small}) if $C->{graph_default_font_small};
 		}
 		push @rrdargs, @{$graph->{option}{$size}};
+		#allow for generic overlways to be added into the graph
+		if(defined ($graph->{option}{overlays}) and ref($graph->{option}{overlays}) eq "HASH")
+		{
+			#currently we can only show percentiles on graphs
+			my $overlays = $graph->{option}->{overlays};
+
+			if(defined($overlays->{percentile}) and ref($overlays->{percentile}) eq "HASH")
+			{
+				my $po = $overlays->{percentile};
+				#check if this is between 0 and 100
+				my $calculate_percentile = 95;
+				$calculate_percentile = $po->{calculate} if(defined($po->{calculate}) and $po->{calculate} >= 0 and $po->{calculate} <=	100);
+
+				#we have a key which is our dataset name as input and value whic will be the label on the graph, if small we dont show the label
+				if(defined($po->{datasets}) and ref($po->{datasets}) eq "HASH")
+				{
+					my $datasets = $po->{datasets};
+					#sort the datasets
+					my @sorted_datasets = sort keys %$datasets;
+					foreach my $ds (@sorted_datasets)
+					{
+						my $label = $datasets->{$ds};
+						if($width > 400)
+						{
+							push @rrdargs, "VDEF:${ds}95=$ds,$calculate_percentile,PERCENTNAN";
+							push @rrdargs, "LINE1:${ds}95#EE4B2B:$label";
+							push @rrdargs, "GPRINT:${ds}95:%4.2lf%s\\n";
+						}
+						else
+						{
+							push @rrdargs, "VDEF:${ds}95=$ds,$calculate_percentile,PERCENTNAN";
+							push @rrdargs, "LINE1:${ds}95#EE4B2B:$label";
+							push @rrdargs, "GPRINT:${ds}95:%4.2lf%s\\n";
+						}
+					}
+				}
+			}
+		}
 	}
 
 	{
@@ -334,10 +375,14 @@ sub graphCBQoS
 		foreach my $i (1..$#$CBQosNames)
 		{
 			# \w is [a-zA-Z0-9_]
-			if ( $CBQosNames->[$i] =~ /^[\w-]+$delimiter\w+$delimiter/ )
+			if ( $CBQosNames->[$i] =~ /^[\w-]+$delimiter[\w\.]+$delimiter/ )
 			{
 				$HQOS = 1;
+				#print STDERR "DEBUG: this is HQOS: $CBQosNames->[$i]\n";
 				last;
+			}
+			else {
+				#print STDERR "DEBUG: this is NOT HQOS: $CBQosNames->[$i]\n";
 			}
 		}
 
@@ -351,17 +396,22 @@ sub graphCBQoS
 			my $database = $S->getDBName(graphtype => $thisinfo->{CfgSection},
 																	 index => $thisinfo->{CfgIndex},
 																	 item => $CBQosNames->[$i] );
+
+			#print STDERR "DEBUG: getDBName: $thisinfo->{CfgSection} $thisinfo->{CfgIndex} $CBQosNames->[$i] $database\n";
+
 			my $parent = 0;
 			if ( $CBQosNames->[$i] !~ /\w+$delimiter\w+/ and $HQOS )
 			{
 				$parent = 1;
 				$gtype = "LINE1";
+				#print STDERR "DEBUG: this is HQOS USING LINE1\n";
 			}
 
 			if ( $CBQosNames->[$i] =~ /^([\w-]+)$delimiter\w+$delimiter/ )
 			{
 				$parent_name = $1;
 				dbg("parent_name=$parent_name\n") if ($debug);
+				#print STDERR "DEBUG: this is HQOS parent=$parent_name\n";
 			}
 
 			if ( not $parent and not $gcount)
@@ -447,6 +497,7 @@ sub graphCBQoS
 	my $database = $S->getDBName(graphtype => $thisinfo->{CfgSection},
 															 index => $thisinfo->{CfgIndex},
 															 item => $item	);
+	#print STDERR "DEBUG: getDBName: $thisinfo->{CfgSection} $thisinfo->{CfgIndex} $item $database\n";
 
 	# in this case we always use the FIRST color, not the one for this item
 	my $color = $CBQosValues->{$intf.$CBQosNames->[1]}->{'Color'};

@@ -1,7 +1,7 @@
 # a small update plugin for discovering interfaces on alcatel asam devices
 # which requires custom snmp accesses
 package AsamInterface;
-our $VERSION = "1.2.0";
+our $VERSION = "1.2.2";
 
 use strict;
 
@@ -85,9 +85,14 @@ sub update_plugin
 	#asamSoftwareVersion1 OSWP/OSWPAA43.322/OSWPRA43.322
 	#asamSoftwareVersion2 OSWPRA41.353
 
+	### 2021-09-22 New vesion strings for ASAM Nokia 6.2
+	#asamSoftwareVersion1 OSWP/OSWPAA62.577",
+	#asamSoftwareVersion2 OSWP/OSWPAA55.142",
+
 	my $asamVersion41 = qr/OSWPAA41|L6GPAA41|OSWPAA37|L6GPAA37|OSWPRA41/;
-	my $asamVersion42 = qr/OSWPAA42|L6GPAA42|OSWPAA46|OSWPAA62|OSWPAA55/;
+	my $asamVersion42 = qr/OSWPAA42|L6GPAA42|OSWPAA46/;
 	my $asamVersion43 = qr/OSWPRA43|OSWPAN43/;
+	my $asamVersion62 = qr/OSWPAA62|OSWPAA55/;
 
 	# we have been told index 17 of the eqptHolder is the ASAM Model	
 	my $asamModel = $NI->{eqptHolder}{17}{eqptHolderPlannedType};
@@ -151,6 +156,13 @@ sub update_plugin
 		my ($indexes,$rack_count,$shelf_count) = build_interface_indexes(NI => $NI);
 		@ifIndexNum = @{$indexes};
 	}
+	elsif( $asamSoftwareVersion =~ /$asamVersion62/ )
+	{
+		$version = 6.2;
+		# this gets the ifIndexes of the ATM interfaces.
+		my ($indexes) = build_interface_indexes(NI => $NI);
+		@ifIndexNum = @{$indexes};
+	}
 	else {
 		logMsg("ERROR: Unknown ASAM Version $node asamSoftwareVersion=$asamSoftwareVersion");
 	}
@@ -167,10 +179,15 @@ sub update_plugin
 		my $ifSpeedIn;
 		my $ifSpeedOut;
 		my $snmpdata;
+		my $xdslIndex = $index;
 
 		my $offset = 12288;
 		if ( $version eq "4.2" )  {
 			$offset = 6291456;
+		}
+		elsif ( $version eq "6.2" )  {
+			$offset = 393216;
+			$xdslIndex = $index - $offset;
 		}
 
 		my $offsetIndex = $index - $offset;
@@ -183,8 +200,8 @@ sub update_plugin
 
 		my %atmOidSet = (
 			asamIfExtCustomerId => "1.3.6.1.4.1.637.61.1.6.5.1.1.$offsetIndex",
-			xdslLinkUpMaxBitrateUpstream =>	"1.3.6.1.4.1.637.61.1.39.12.1.1.11.$index",
-			xdslLinkUpMaxBitrateDownstream => "1.3.6.1.4.1.637.61.1.39.12.1.1.12.$index",
+			xdslLinkUpMaxBitrateUpstream =>	"1.3.6.1.4.1.637.61.1.39.12.1.1.11.$xdslIndex",
+			xdslLinkUpMaxBitrateDownstream => "1.3.6.1.4.1.637.61.1.39.12.1.1.12.$xdslIndex",
 		);
 
 		# build an array combining the atmVclVars and atmOidSet into a single array
@@ -210,12 +227,12 @@ sub update_plugin
 				$Description = $snmpdata->{$oid};
 			}
 			# get the speed out
-			$oid = "1.3.6.1.4.1.637.61.1.39.12.1.1.12.$index";
+			$oid = "1.3.6.1.4.1.637.61.1.39.12.1.1.12.$xdslIndex";
 			if ( $snmpdata->{$oid} ne "" and $snmpdata->{$oid} !~ /SNMP ERROR/ ) {
 				$ifSpeedOut = $snmpdata->{$oid} * 1000;
 			}
 			# get the speed in
-			$oid = "1.3.6.1.4.1.637.61.1.39.12.1.1.11.$index";
+			$oid = "1.3.6.1.4.1.637.61.1.39.12.1.1.11.$xdslIndex";
 			if ( $snmpdata->{$oid} ne "" and $snmpdata->{$oid} !~ /SNMP ERROR/ ) {
 				$ifSpeedIn = $snmpdata->{$oid} * 1000;
 			}
@@ -464,16 +481,39 @@ sub getIfDescr {
 	my $prefix 		= $args{prefix};	
 	my $asamModel 		= $args{asamModel};	
 	
-	if ( $args{version} eq "4.1" or $args{version} eq "4.3" ) {
+	if ( $args{version} eq "6.2" ) {
+		my $slot_mask 		= 0x1FE00000;
+		my $level_mask 		= 0x001E0000;	
+		my $circuit_mask 	= 0x0001FE00;
+			
+		my $slot 	= ($oid_value & $slot_mask) 	>> 21;
+		my $level 	= ($oid_value & $level_mask) 	>> 17;
+		my $circuit = ($oid_value & $circuit_mask) 	>> 9;
+		
+		# Apparently this needs to be adjusted when going to decimal?
+		if ( $slot > 1 ) {
+			--$slot;
+		}
+		++$circuit;	
+		
+		$prefix = "XDSL" if $level == 16;
+		
+		my $slotCor = asamSlotCorrection($slot,$asamModel);
+
+		dbg("ASAM getIfDescr: ifIndex=$args{ifIndex} slot=$slot slotCor=$slotCor asamVersion=$args{version} asamModel=$asamModel");
+
+		return "$prefix-1-1-$slotCor-$circuit";	
+	}
+	elsif ( $args{version} eq "4.1" or $args{version} eq "4.3" ) {
 		my $rack_mask 		= 0x70000000;
 		my $shelf_mask 		= 0x07000000;
 		my $slot_mask 		= 0x00FF0000;
 		my $level_mask 		= 0x0000F000;
 		my $circuit_mask 	= 0x00000FFF;
 	
-		my $rack 		= ($oid_value & $rack_mask) 		>> 28;
+		my $rack 	= ($oid_value & $rack_mask) 		>> 28;
 		my $shelf 	= ($oid_value & $shelf_mask) 		>> 24;
-		my $slot 		= ($oid_value & $slot_mask) 		>> 16;
+		my $slot 	= ($oid_value & $slot_mask) 		>> 16;
 		my $level 	= ($oid_value & $level_mask) 		>> 12;
 		my $circuit = ($oid_value & $circuit_mask);
 
@@ -481,9 +521,11 @@ sub getIfDescr {
 		$slot = $slot - 2;
 		++$circuit;	
 		
-		$slot = asamSlotCorrection($slot,$asamModel);
+		my $slotCor = asamSlotCorrection($slot,$asamModel);
 
-		return "$prefix-$rack-$shelf-$slot-$circuit";
+		dbg("ASAM getIfDescr: ifIndex=$args{ifIndex} slot=$slot $slotCor=$slotCor asamVersion=$args{version} asamModel=$asamModel");
+
+		return "$prefix-$rack-$shelf-$slotCor-$circuit";
 	}
 	else {
 		my $slot_mask 		= 0x7E000000;
@@ -502,9 +544,11 @@ sub getIfDescr {
 		
 		$prefix = "XDSL" if $level == 16;
 		
-		$slot = asamSlotCorrection($slot,$asamModel);
+		my $slotCor = asamSlotCorrection($slot,$asamModel);
 
-		return "$prefix-1-1-$slot-$circuit";		
+		dbg("ASAM getIfDescr: ifIndex=$args{ifIndex} slot=$slot slotCor=$slotCor asamVersion=$args{version} asamModel=$asamModel");
+
+		return "$prefix-1-1-$slotCor-$circuit";		
 	}
 }
 
@@ -512,21 +556,37 @@ sub asamSlotCorrection {
 	my $slot = shift;
 	my $asamModel = shift;
 	
-	if ( $asamModel =~ /7302/ and $slot >= 9 ) {
-		$slot = $slot + 1;
+	if ( $asamModel =~ /7302/ ) {
+		if ( $slot == 17 or $slot == 18 ) {
+			$slot = $slot - 7;
+		} 
+		elsif ( $slot >= 9 ) {
+			$slot = $slot + 3;
+		} 
 	}
 	elsif ( $asamModel =~ /ARAM-D/ ) {
 		$slot = $slot + 3
 	}
-	elsif ( $asamModel =~ /ARAM-E/ and $slot < 9 ) {
-		$slot = $slot + 1
-	}
-	elsif ( $asamModel =~ /ARAM-E/ and $slot >= 9 ) {
-		$slot = $slot + 3
+	elsif ( $asamModel =~ /ARAM-E/ ) {
+		if ( $slot == 17 or $slot == 18 ) {
+			$slot = $slot - 9;
+		} 
+		elsif ( $slot < 7 ) {
+			$slot = $slot + 1
+		}
+		elsif ( $slot >= 7 ) {
+			$slot = $slot + 5
+		}
 	}
 	elsif ( $asamModel =~ /7330-FD/ ) {
-		$slot = $slot + 3
+		if ( $slot < 9 ) {
+			$slot = $slot + 3
+		}
+		elsif ( $slot == 9 or $slot == 10 ) {
+			$slot = $slot - 7
+		}
 	}
+
 	return $slot;
 } 
 

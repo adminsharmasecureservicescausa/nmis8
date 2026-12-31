@@ -27,7 +27,7 @@
 #
 # *****************************************************************************
 package NMIS;
-our $VERSION = "8.7.2G";
+our $VERSION = "8.8.1a";
 
 use NMIS::uselib;
 use lib "$NMIS::uselib::rrdtool_lib";
@@ -958,6 +958,7 @@ sub getSummaryStats
 	}
 
 	($graphret,$xs,$ys) = RRDs::graph('/dev/null', @option);
+
 	if (($ERROR = RRDs::error)) {
 		dbg("WARN ($S->{name}) RRD graph error database=$db: $ERROR");
 		logMsg("WARN ($S->{name}) RRD graph error database=$db: $ERROR") if getbool($C->{log_model_messages});
@@ -3193,7 +3194,7 @@ sub startNmisPage {
     <script src="$C->{'calendar'}" type="text/javascript"></script>
     <script src="$C->{'calendar_setup'}" type="text/javascript"></script>
     <script src="$C->{'jquery_ba_dotimeout'}" type="text/javascript"></script>
-    <script src="$C->{'nmis_common'}" type="text/javascript"></script>
+    <script src="$C->{'nmis_common'}?v=$NMIS::VERSION" type="text/javascript"></script>
   </head>
   <body>
 |;

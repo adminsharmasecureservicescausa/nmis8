@@ -269,6 +269,7 @@ libsoap-lite-perl libauthen-simple-radius-perl libauthen-tacacsplus-perl
 libauthen-sasl-perl rrdtool librrds-perl libtest-deep-perl dialog libcrypt-des-perl libdigest-hmac-perl libclone-perl
 libexcel-writer-xlsx-perl libmojolicious-perl libdatetime-perl
 libnet-ip-perl libscalar-list-utils-perl libtest-requires-perl libtest-fatal-perl libtest-number-delta-perl libtext-csv-perl libtext-csv-xs-perl libauthen-pam-perl
+libcgi-session-perl
 
 ));
 
@@ -290,6 +291,23 @@ perl-Text-CSV perl-Text-CSV_XS perl-Authen-PAM));
 	# perl-Time-modules no longer a/v in rh/centos7
 	push @rhpackages, ($osflavour eq "redhat" && $osmajor < 7)?
 			"perl-Time-modules" : "perl-Time-ParseDate";
+
+
+	# perl-CGI-Session gone in RHEL8
+	#
+	if ($osiscentos == 1) # all versions of Centos
+	{
+            push @rhpackages, "perl-CGI-Session";
+	}
+	elsif ($osflavour eq "redhat" && $osmajor >= 8) # RHEL8
+	{
+            # perl-CGI-Session gone in RHEL8
+	}
+	elsif ($osflavour eq "redhat") # RHEL7 and older
+	{
+            push @rhpackages, "perl-CGI-Session";
+	}
+
 
 	# cgi was removed from core in 5.20
 	if (version->parse($^V) >= version->parse("5.19.7"))
@@ -1033,9 +1051,22 @@ every 5 minutes.");
 				&& input_yn("OK to disable retaining of historic events?"))
 		{
 			execPrint("$site/admin/patch_config.pl -b $site/conf/Config.nmis /system/keep_event_history=false");
+			
 			echolog("\n");
 		}
 
+		if ($newconfig{system}->{jquery} ne "<menu_url_base>/js/jquery-1.8.3.min.js"
+				&& input_yn("OK to update the new jquery dependencies?"))
+		{
+			execPrint("$site/admin/patch_config.pl -b $site/conf/Config.nmis '/javascript/jquery_bgiframe'='<menu_url_base>/js/jquery.bgiframe-3.0.1.js'");
+			execPrint("$site/admin/patch_config.pl -b $site/conf/Config.nmis '/javascript/jquery_jdmenu'='<menu_url_base>/js/jquery.jdMenu.patch.js'");
+			execPrint("$site/admin/patch_config.pl -b $site/conf/Config.nmis '/javascript/jquery_ui'='<menu_url_base>/js/jquery-ui-1.13.custom.js'");
+			execPrint("$site/admin/patch_config.pl -b $site/conf/Config.nmis '/javascript/jquery'='<menu_url_base>/js/jquery-3.6.0.js'");
+			execPrint("$site/admin/patch_config.pl -b $site/conf/Config.nmis '/css/jquery_ui_css'='<menu_url_base>/css/smoothness/jquery-ui-1.13.custom.css'");
+
+			echolog("\n");
+		}
+		
 		# offer to setup nmis-omk sso, if it's safe to do so
 		# ie: if omk is present, no sso is configured for omk or nmis,
 		# and the current cookie flavour is the (pretty unsafe old-style) 'nmis'
